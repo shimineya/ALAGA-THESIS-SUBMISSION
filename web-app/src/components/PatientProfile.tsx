@@ -8,6 +8,7 @@ import { Button } from './ui/button';
 import { Badge } from './ui/badge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from './ui/tabs';
 import { SmartDiaperEvents } from './patient/SmartDiaperEvents';
+import { PatientBaselineTab } from './patient/PatientBaselineTab';
 import { CareLogs } from './patient/CareLogs';
 import { AlertHistory } from './patient/AlertHistory';
 import { CaregiverManagement } from './CaregiverManagement';
@@ -506,6 +507,8 @@ export const PatientProfile: React.FC<PatientProfileProps> = ({ patient: initial
 
   const latestHistoryVital = vitalSigns.length > 0 ? vitalSigns[vitalSigns.length - 1] : null;
   const latestTelem = (patient as any)?.latest_telemetry;
+  const patientDevices = ((patient as any).paired_devices || (patient as any).devices || []) as any[];
+  const profileDeviceOnline = (patient as any).is_vitals_online === true || (patient as any).is_moisture_online === true || patientDevices.some((device: any) => device.status === 'ACTIVE' && device.is_online !== false);
   const effectiveHr = latestHistoryVital ? latestHistoryVital.heartRate : (latestTelem?.heart_rate ?? (patient as any)?.heart_rate ?? (patient as any)?.heartRate);
   const effectiveTemp = latestHistoryVital ? latestHistoryVital.temperature : (latestTelem?.temperature ?? (patient as any)?.temperature);
   const effectiveSpo2 = latestHistoryVital ? latestHistoryVital.spo2 : (latestTelem?.spo2 ?? (patient as any)?.spo2);
@@ -576,8 +579,8 @@ export const PatientProfile: React.FC<PatientProfileProps> = ({ patient: initial
               <span>•</span>
               <span>Room {patient.roomNumber || 'N/A'}</span>
               <span>•</span>
-              <Badge variant="outline" className={((patient as any).is_online ?? (patient as any).isOnline ?? patient.deviceConnected) ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-slate-100 text-slate-500'}>
-                {((patient as any).is_online ?? (patient as any).isOnline ?? patient.deviceConnected) ? 'Online' : 'Offline'}
+              <Badge variant="outline" className={profileDeviceOnline ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-slate-100 text-slate-500'}>
+                {profileDeviceOnline ? 'Online' : 'Offline'}
               </Badge>
               {patient.accessLevel && (
                 <Badge variant="secondary" className="ml-2">
@@ -600,6 +603,12 @@ export const PatientProfile: React.FC<PatientProfileProps> = ({ patient: initial
             className="cursor-pointer rounded-none border-b-2 border-transparent data-[state=active]:!border-primary data-[state=active]:!text-accent-foreground data-[state=active]:!bg-accent data-[state=active]:!shadow-none px-4 py-3 bg-transparent font-medium text-slate-500 hover:text-accent-foreground hover:bg-accent transition-colors"
           >
             Overview
+          </TabsTrigger>
+          <TabsTrigger
+            value="baseline"
+            className="cursor-pointer rounded-none border-b-2 border-transparent data-[state=active]:!border-primary data-[state=active]:!text-accent-foreground data-[state=active]:!bg-accent data-[state=active]:!shadow-none px-4 py-3 bg-transparent font-medium text-slate-500 hover:text-accent-foreground hover:bg-accent transition-colors"
+          >
+            Baseline
           </TabsTrigger>
           <TabsTrigger
             value="vitals"
@@ -627,6 +636,13 @@ export const PatientProfile: React.FC<PatientProfileProps> = ({ patient: initial
           </TabsTrigger>
         </TabsList>
 
+        <TabsContent value="baseline" className="mt-6">
+          <PatientBaselineTab patient={patient as any} onSaved={(baseline) => {
+            setPatient((prev: any) => ({ ...prev, baseline_data: { ...(prev.baseline_data || {}), ...baseline } }));
+            onRefresh?.();
+          }} />
+        </TabsContent>
+
         {/* TAB: OVERVIEW */}
         <TabsContent value="overview" className="space-y-6 mt-6">
           {/* Quick Vitals Grid - Breathe & Glow Design System */}
@@ -634,11 +650,10 @@ export const PatientProfile: React.FC<PatientProfileProps> = ({ patient: initial
             {/* Heart Rate Card */}
             {(() => {
               const pairedDevs = ((patient as any).paired_devices || (patient as any).devices || []) as any[];
-              const isDevOnline = !!((patient as any).is_online ?? (patient as any).isOnline ?? patient.deviceConnected);
               const isVitalsOnline = (patient as any).is_vitals_online !== undefined 
                 ? !!(patient as any).is_vitals_online 
                 : pairedDevs.some((d: any) => (d.status === 'ACTIVE' || d.is_online) && (String(d.serial_number || '').startsWith('VS-') || String(d.device_name || '').toLowerCase().includes('vital') || (!String(d.serial_number || '').startsWith('SD-') && !String(d.device_name || '').toLowerCase().includes('diaper') && !String(d.device_name || '').toLowerCase().includes('moisture'))));
-              const effectiveVitalsOnline = isVitalsOnline || (pairedDevs.length === 0 && isDevOnline);
+              const effectiveVitalsOnline = isVitalsOnline;
 
               const hr = latestVital ? Math.round(latestVital.heartRate) : null;
               const isFingerOnSensor = !!(latestTelem?.finger_detected);
@@ -734,11 +749,10 @@ export const PatientProfile: React.FC<PatientProfileProps> = ({ patient: initial
             {/* Body Temperature Card */}
             {(() => {
               const pairedDevs = ((patient as any).paired_devices || (patient as any).devices || []) as any[];
-              const isDevOnline = !!((patient as any).is_online ?? (patient as any).isOnline ?? patient.deviceConnected);
               const isVitalsOnline = (patient as any).is_vitals_online !== undefined 
                 ? !!(patient as any).is_vitals_online 
                 : pairedDevs.some((d: any) => (d.status === 'ACTIVE' || d.is_online) && (String(d.serial_number || '').startsWith('VS-') || String(d.device_name || '').toLowerCase().includes('vital')));
-              const effectiveVitalsOnline = isVitalsOnline || (pairedDevs.length === 0 && isDevOnline);
+              const effectiveVitalsOnline = isVitalsOnline;
 
               const temp = latestVital ? latestVital.temperature : null;
               const hr = latestVital ? Math.round(latestVital.heartRate) : null;
@@ -836,11 +850,10 @@ export const PatientProfile: React.FC<PatientProfileProps> = ({ patient: initial
             {/* SpO2 Oxygen Saturation Card */}
             {(() => {
               const pairedDevs = ((patient as any).paired_devices || (patient as any).devices || []) as any[];
-              const isDevOnline = !!((patient as any).is_online ?? (patient as any).isOnline ?? patient.deviceConnected);
               const isVitalsOnline = (patient as any).is_vitals_online !== undefined 
                 ? !!(patient as any).is_vitals_online 
                 : pairedDevs.some((d: any) => (d.status === 'ACTIVE' || d.is_online) && (String(d.serial_number || '').startsWith('VS-') || String(d.device_name || '').toLowerCase().includes('vital')));
-              const effectiveVitalsOnline = isVitalsOnline || (pairedDevs.length === 0 && isDevOnline);
+              const effectiveVitalsOnline = isVitalsOnline;
 
               const spo2 = latestVital ? Math.round(latestVital.spo2) : null;
               const isFingerOnSensor = !!(latestTelem?.finger_detected);
@@ -936,11 +949,10 @@ export const PatientProfile: React.FC<PatientProfileProps> = ({ patient: initial
             {/* Diaper Moisture Card */}
             {(() => {
               const pairedDevs = ((patient as any).paired_devices || (patient as any).devices || []) as any[];
-              const isDevOnline = !!((patient as any).is_online ?? (patient as any).isOnline ?? patient.deviceConnected);
               const isMoistureOnline = (patient as any).is_moisture_online !== undefined 
                 ? !!(patient as any).is_moisture_online 
                 : pairedDevs.some((d: any) => (d.status === 'ACTIVE' || d.is_online) && (String(d.serial_number || '').startsWith('SD-') || String(d.device_name || '').toLowerCase().includes('diaper') || String(d.device_name || '').toLowerCase().includes('moisture') || (!String(d.serial_number || '').startsWith('VS-') && !String(d.device_name || '').toLowerCase().includes('vital'))));
-              const effectiveMoistureOnline = isMoistureOnline || (pairedDevs.length === 0 && isDevOnline);
+              const effectiveMoistureOnline = isMoistureOnline;
 
               const moisture = latestVital ? Math.round(latestVital.moistureLevel) : null;
               const isCalibrating = false;

@@ -34,6 +34,9 @@ class _PatientProfileModalState extends State<PatientProfileModal> {
 
   bool _isLoadingHistory = false;
   bool _isResettingDiaper = false;
+  bool _savingBaseline = false;
+  bool _showBaselineTab = false;
+  final Map<String, String> _baselineEdits = {};
   String _selectedTimeframe = 'Day';
   List<double> hrHistory = [];
   List<double> tempHistory = [];
@@ -84,6 +87,47 @@ class _PatientProfileModalState extends State<PatientProfileModal> {
       }
     } finally {
       if (mounted) setState(() => _isResettingDiaper = false);
+    }
+  }
+
+  Future<void> _savePatientBaseline() async {
+    final id = (_patient['patient_id'] ?? _patient['id'])?.toString();
+    if (id == null) return;
+    final values = <String, double>{};
+    for (final key in ['heart_rate', 'temperature', 'spo2', 'moisture_threshold']) {
+      final defaults = {'heart_rate': '75', 'temperature': '36.8', 'spo2': '98', 'moisture_threshold': '30'};
+      final baselineData = _patient['baseline_data'] is Map ? _patient['baseline_data'] as Map : <String, dynamic>{};
+      final raw = _baselineEdits[key] ?? baselineData[key]?.toString() ?? defaults[key]!;
+      final value = double.tryParse(raw);
+      if (value == null || !value.isFinite) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Enter a valid number for each baseline.')));
+        return;
+      }
+      values[key] = value;
+    }
+    if (values['heart_rate']! < 20 || values['heart_rate']! > 250 || values['temperature']! < 25 || values['temperature']! > 45 || values['spo2']! < 50 || values['spo2']! > 100 || values['moisture_threshold']! < 0 || values['moisture_threshold']! > 100) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('One or more baseline values are outside the supported range.')));
+      return;
+    }
+    setState(() => _savingBaseline = true);
+    try {
+      final result = await ApiService.put('/caregiver/patients/$id', body: values);
+      if (result['success'] == true && mounted) {
+        setState(() {
+          _patient['baseline_data'] = {
+            ...(_patient['baseline_data'] is Map ? _patient['baseline_data'] : <String, dynamic>{}),
+            ...values,
+          };
+          _baselineEdits.clear();
+        });
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Baseline saved and synced with AI monitoring.')));
+      } else if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(result['message'] ?? 'Could not save baseline.')));
+      }
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not save baseline: $e')));
+    } finally {
+      if (mounted) setState(() => _savingBaseline = false);
     }
   }
 
@@ -644,6 +688,15 @@ class _PatientProfileModalState extends State<PatientProfileModal> {
 
           const Divider(height: 1, color: Color(0xFFE2E8F0)),
 
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+            child: Row(children: [
+              ChoiceChip(label: const Text('Patient record'), selected: !_showBaselineTab, onSelected: (_) => setState(() => _showBaselineTab = false)),
+              const SizedBox(width: 8),
+              ChoiceChip(label: const Text('Baseline'), selected: _showBaselineTab, onSelected: (_) => setState(() => _showBaselineTab = true)),
+            ]),
+          ),
+
           // Scrollable Content
           Expanded(
             child: SingleChildScrollView(
@@ -652,6 +705,32 @@ class _PatientProfileModalState extends State<PatientProfileModal> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  if (_showBaselineTab) ...[
+                    Text('Patient monitoring baseline', style: GoogleFonts.poppins(fontSize: 17, fontWeight: FontWeight.bold, color: const Color(0xFF134E4A))),
+                    const SizedBox(height: 6),
+                    Text('These values are saved to the patient record and used by backend AI monitoring.', style: GoogleFonts.albertSans(fontSize: 12, color: const Color(0xFF64748B))),
+                    const SizedBox(height: 16),
+                    ...[
+                      ('heart_rate', 'Heart rate (bpm)'),
+                      ('temperature', 'Temperature (°C)'),
+                      ('spo2', 'SpO₂ (%)'),
+                      ('moisture_threshold', 'Moisture alert threshold (%)'),
+                    ].map((field) {
+                      final baseData = _patient['baseline_data'] is Map ? _patient['baseline_data'] as Map : <String, dynamic>{};
+                      final defaults = {'heart_rate': '75', 'temperature': '36.8', 'spo2': '98', 'moisture_threshold': '30'};
+                      final initial = baseData[field.$1]?.toString() ?? defaults[field.$1]!;
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 14),
+                        child: TextFormField(
+                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                          decoration: InputDecoration(labelText: field.$2, border: OutlineInputBorder(borderRadius: BorderRadius.circular(12))),
+                          initialValue: _baselineEdits[field.$1] ?? initial,
+                          onChanged: (value) => _baselineEdits[field.$1] = value,
+                        ),
+                      );
+                    }),
+                    SizedBox(width: double.infinity, child: ElevatedButton(onPressed: _savingBaseline ? null : _savePatientBaseline, child: Text(_savingBaseline ? 'Saving…' : 'Save baseline'))),
+                  ] else ...[
                   // 1. AGE & BIRTHDAY PROMINENT CARD
                   Container(
                     width: double.infinity,
@@ -1372,6 +1451,7 @@ class _PatientProfileModalState extends State<PatientProfileModal> {
                       ),
                     ),
                   ),
+                  ],
                 ],
               ),
             ),

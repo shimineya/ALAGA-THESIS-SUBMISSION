@@ -94,14 +94,16 @@ int lastTouchReading   = 0;
 bool isDiaperJustChanged          = false;
 unsigned long diaperChangeTime    = 0;
 bool pendingDiaperChangeNotice    = false;
+String diaperChangeSource         = "hardware_boot_button";
 
-void tareDryBaseline() {
+void tareDryBaseline(const String& source = "hardware_boot_button") {
   isDiaperJustChanged       = true;
   diaperChangeTime          = millis();
   wetnessPercent            = 0;
   wetnessLevel              = "DRY";
   waterState                = LOW;
   pendingDiaperChangeNotice = true;
+  diaperChangeSource        = source;
   Serial.println("✨ [TARE] Diaper changed & baseline recalibrated to 0% (DRY).");
 }
 
@@ -307,6 +309,9 @@ int calculateWetnessPercentage() {
             wasWet100 = false;
             wetLostBridgeCount = 0;
             unpluggedCount = 0;
+            // A confirmed replacement tape is a diaper change. Tare the new
+            // dry surface automatically and report the event to the backend.
+            if (sensor_type == 2) tareDryBaseline("automatic_probe_reconnect");
           }
         } else if (isLiquidBridged) {
           pluggedCount++;
@@ -594,7 +599,7 @@ void sendToBackend() {
     // Payload formatted for Alaga /api/device/data & /api/sensor/reading
     String diaperEventJson = "";
     if (pendingDiaperChangeNotice) {
-      diaperEventJson = "\"event\":\"diaper_changed\",\"action\":\"diaper_reset\",";
+      diaperEventJson = "\"event\":\"diaper_changed\",\"action\":\"diaper_reset\",\"change_source\":\"" + diaperChangeSource + "\",";
     }
 
     String payload = "{"

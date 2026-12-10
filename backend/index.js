@@ -1782,7 +1782,7 @@ app.post('/api/device/data', async (req, res) => {
                 await pool.query(
                     `INSERT INTO access_logs (action, target_patient_id, severity, status, details)
                      VALUES ('DIAPER_CHANGED', $1, 'INFO', 'SUCCESS', $2)`,
-                    [patientId, JSON.stringify({ serial: device_id, source: 'hardware_boot_button' })]
+                    [patientId, JSON.stringify({ serial: device_id, source: req.body.change_source || 'hardware_boot_button' })]
                 ).catch(() => {});
             }
 
