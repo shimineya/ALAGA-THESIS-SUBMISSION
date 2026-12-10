@@ -308,6 +308,10 @@ def is_suppressed_by_baseline(patient_id, vital, value):
     for k in keys_to_check:
         if k in PATIENT_BASELINES[pid]:
             baseline = PATIENT_BASELINES[pid][k]
+            # A wet-diaper event is an action signal, not a normal-range value;
+            # its configured threshold is applied before this model is called.
+            if k == "moisture" and value not in (None, 0, 0.0):
+                return False
             if baseline.get("flag_count", 0) >= FLAG_THRESHOLD:
                 # If bounds are defined and value is numeric, check range
                 if baseline.get("lower") is not None and baseline.get("upper") is not None and value is not None:
@@ -317,8 +321,8 @@ def is_suppressed_by_baseline(patient_id, vital, value):
                             return True
                     except (ValueError, TypeError):
                         pass
-                # Once 5 flags are reached, pattern baseline is personalized and alert is suppressed
-                return True
+                # A learned baseline does not silence the whole vital category;
+                # only readings inside the saved normal band are treated as normal.
 
     return False
 

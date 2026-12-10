@@ -356,6 +356,8 @@ router.post('/reading', readingValidation, async (req, res) => {
             [patientId]
         ).catch(() => ({ rows: [] }));
         const patientBaselines = baselinesRes.rows || [];
+        const configuredMoistureThreshold = Number(patientBaselines.find(b => b.vital_name === 'moisture')?.upper_bound);
+        const moistureThreshold = Number.isFinite(configuredMoistureThreshold) ? configuredMoistureThreshold : 35;
 
         // Query recent telemetry history for this patient (last 5 readings) to detect temporal velocity/deltas
         const recentHistoryRes = await pool.query(
@@ -387,7 +389,7 @@ router.post('/reading', readingValidation, async (req, res) => {
                 heart_rate  : heartRate,
                 temperature : temperature,
                 spo2        : spo2,
-                moisture    : moisture,
+                moisture    : Number(moisture) >= moistureThreshold ? 1 : 0,
                 patient_type: patientType,
                 baselines   : patientBaselines
             });

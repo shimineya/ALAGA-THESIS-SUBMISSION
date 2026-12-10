@@ -507,6 +507,16 @@ export const PatientProfile: React.FC<PatientProfileProps> = ({ patient: initial
 
   const latestHistoryVital = vitalSigns.length > 0 ? vitalSigns[vitalSigns.length - 1] : null;
   const latestTelem = (patient as any)?.latest_telemetry;
+  const profileBaseline = (patient as any)?.baseline_data || {};
+  const patientNormalRanges = {
+    heartRateLower: Number(profileBaseline.heart_rate_lower ?? 60),
+    heartRateUpper: Number(profileBaseline.heart_rate_upper ?? 100),
+    temperatureLower: Number(profileBaseline.temperature_lower ?? 36.5),
+    temperatureUpper: Number(profileBaseline.temperature_upper ?? 37.5),
+    spo2Lower: Number(profileBaseline.spo2_lower ?? 95),
+    spo2Upper: Number(profileBaseline.spo2_upper ?? 100),
+    moistureThreshold: Number(profileBaseline.moisture_threshold ?? 30),
+  };
   const patientDevices = ((patient as any).paired_devices || (patient as any).devices || []) as any[];
   const profileDeviceOnline = (patient as any).is_vitals_online === true || (patient as any).is_moisture_online === true || patientDevices.some((device: any) => device.status === 'ACTIVE' && device.is_online !== false);
   const effectiveHr = latestHistoryVital ? latestHistoryVital.heartRate : (latestTelem?.heart_rate ?? (patient as any)?.heart_rate ?? (patient as any)?.heartRate);
@@ -550,8 +560,8 @@ export const PatientProfile: React.FC<PatientProfileProps> = ({ patient: initial
     const suggestions = [];
     if (patient.medicalConditions.includes('Diabetes')) suggestions.push('Continue blood glucose monitoring every 4 hours');
     if (patient.medicalConditions.includes('Hypertension')) suggestions.push('Monitor blood pressure twice daily');
-    if (latestVital && latestVital.heartRate > patient.baselineVitals.heartRate + 10) suggestions.push('Elevated heart rate detected - consider ECG if persistent');
-    if (latestVital && latestVital.spo2 < 95) suggestions.push('Low oxygen saturation - consider oxygen therapy consultation');
+    if (latestVital && (latestVital.heartRate > patientNormalRanges.heartRateUpper || latestVital.heartRate < patientNormalRanges.heartRateLower)) suggestions.push('Heart rate is outside this patient’s normal range; review if persistent');
+    if (latestVital && (latestVital.spo2 < patientNormalRanges.spo2Lower || latestVital.spo2 > patientNormalRanges.spo2Upper)) suggestions.push('Oxygen saturation is outside this patient’s normal range; review the reading');
     if (patient.medicalConditions.includes('Nocturnal Enuresis') || patient.medicalConditions.includes('Incontinence')) suggestions.push('Scheduled toileting every 2-3 hours during daytime');
     return suggestions;
   };
@@ -661,7 +671,7 @@ export const PatientProfile: React.FC<PatientProfileProps> = ({ patient: initial
               const isObstructed = effectiveVitalsOnline && !isCalibrating && !!(latestTelem?.is_obstructed || (latestVital as any)?.is_obstructed) && (hr === 0 || hr === null);
               const isMisaligned = effectiveVitalsOnline && !isCalibrating && (hr === 0 || hr === null);
               const isCrit = effectiveVitalsOnline && hr !== null && !isMisaligned && !isCalibrating && (hr > 130 || hr < 50);
-              const isWarn = effectiveVitalsOnline && hr !== null && !isMisaligned && !isCalibrating && (hr > 100 || hr < 60) && !isCrit;
+              const isWarn = effectiveVitalsOnline && hr !== null && !isMisaligned && !isCalibrating && (hr > patientNormalRanges.heartRateUpper || hr < patientNormalRanges.heartRateLower) && !isCrit;
 
               let statusText = 'Normal';
               let statusBadge = 'bg-emerald-50 text-emerald-900 border-emerald-200';
@@ -681,7 +691,7 @@ export const PatientProfile: React.FC<PatientProfileProps> = ({ patient: initial
                 statusText = 'Critical';
                 statusBadge = 'bg-rose-50 text-rose-900 border-rose-300';
               } else if (isWarn) {
-                statusText = 'Elevated';
+                statusText = hr !== null && hr < patientNormalRanges.heartRateLower ? 'Below normal range' : 'Above normal range';
                 statusBadge = 'bg-amber-50 text-amber-950 border-amber-300';
               }
 
@@ -731,7 +741,7 @@ export const PatientProfile: React.FC<PatientProfileProps> = ({ patient: initial
                       <Badge variant="outline" className={`text-[9px] sm:text-[10px] px-1.5 py-0.5 font-bold uppercase tracking-wider ${statusBadge}`}>
                         {statusText}
                       </Badge>
-                      <span className="text-[10px] font-semibold text-slate-500 hidden sm:inline">60-100 bpm</span>
+                      <span className="text-[10px] font-semibold text-slate-500">Normal {patientNormalRanges.heartRateLower}-{patientNormalRanges.heartRateUpper} bpm</span>
                     </div>
 
                     {/* Micro-range bar */}
@@ -762,7 +772,7 @@ export const PatientProfile: React.FC<PatientProfileProps> = ({ patient: initial
               const isObstructed = effectiveVitalsOnline && !isCalibrating && !!(latestTelem?.is_obstructed || (latestVital as any)?.is_obstructed) && (hr === 0 || hr === null);
               const isMisaligned = effectiveVitalsOnline && !isCalibrating && (temp === 0 || temp === null || temp <= 30.0 || hr === 0 || hr === null || sp === 0 || sp === null);
               const isCrit = effectiveVitalsOnline && temp !== null && !isMisaligned && !isCalibrating && (temp > 38.5 || temp < 35.0);
-              const isWarn = effectiveVitalsOnline && temp !== null && !isMisaligned && !isCalibrating && (temp > 37.5 || temp < 36.0) && !isCrit;
+              const isWarn = effectiveVitalsOnline && temp !== null && !isMisaligned && !isCalibrating && (temp > patientNormalRanges.temperatureUpper || temp < patientNormalRanges.temperatureLower) && !isCrit;
 
               let statusText = 'Normal';
               let statusBadge = 'bg-emerald-50 text-emerald-900 border-emerald-200';
@@ -782,7 +792,7 @@ export const PatientProfile: React.FC<PatientProfileProps> = ({ patient: initial
                 statusText = temp > 38.5 ? 'Fever / High' : 'Hypothermia';
                 statusBadge = 'bg-rose-50 text-rose-900 border-rose-300';
               } else if (isWarn) {
-                statusText = 'Elevated';
+                statusText = temp !== null && temp < patientNormalRanges.temperatureLower ? 'Below normal range' : 'Above normal range';
                 statusBadge = 'bg-amber-50 text-amber-950 border-amber-300';
               }
 
@@ -832,7 +842,7 @@ export const PatientProfile: React.FC<PatientProfileProps> = ({ patient: initial
                       <Badge variant="outline" className={`text-[9px] sm:text-[10px] px-1.5 py-0.5 font-bold uppercase tracking-wider ${statusBadge}`}>
                         {statusText}
                       </Badge>
-                      <span className="text-[10px] font-semibold text-slate-500 hidden sm:inline">36.5-37.5°C</span>
+                      <span className="text-[10px] font-semibold text-slate-500">Normal {patientNormalRanges.temperatureLower.toFixed(1)}-{patientNormalRanges.temperatureUpper.toFixed(1)}°C</span>
                     </div>
 
                     {/* Micro-range bar */}
@@ -861,7 +871,7 @@ export const PatientProfile: React.FC<PatientProfileProps> = ({ patient: initial
               const isObstructed = effectiveVitalsOnline && !isCalibrating && !!(latestTelem?.is_obstructed || (latestVital as any)?.is_obstructed) && (spo2 === 0 || spo2 === null);
               const isMisaligned = effectiveVitalsOnline && !isCalibrating && (spo2 === 0 || spo2 === null);
               const isCrit = effectiveVitalsOnline && spo2 !== null && !isMisaligned && !isCalibrating && spo2 < 90;
-              const isWarn = effectiveVitalsOnline && spo2 !== null && !isMisaligned && !isCalibrating && spo2 < 95 && !isCrit;
+              const isWarn = effectiveVitalsOnline && spo2 !== null && !isMisaligned && !isCalibrating && (spo2 < patientNormalRanges.spo2Lower || spo2 > patientNormalRanges.spo2Upper) && !isCrit;
 
               let statusText = 'Optimal';
               let statusBadge = 'bg-emerald-50 text-emerald-900 border-emerald-200';
@@ -881,7 +891,7 @@ export const PatientProfile: React.FC<PatientProfileProps> = ({ patient: initial
                 statusText = 'Hypoxia';
                 statusBadge = 'bg-rose-50 text-rose-900 border-rose-300';
               } else if (isWarn) {
-                statusText = 'Low SpO₂';
+                statusText = spo2 !== null && spo2 < patientNormalRanges.spo2Lower ? 'Below normal range' : 'Above normal range';
                 statusBadge = 'bg-amber-50 text-amber-950 border-amber-300';
               }
 
@@ -931,7 +941,7 @@ export const PatientProfile: React.FC<PatientProfileProps> = ({ patient: initial
                       <Badge variant="outline" className={`text-[9px] sm:text-[10px] px-1.5 py-0.5 font-bold uppercase tracking-wider ${statusBadge}`}>
                         {statusText}
                       </Badge>
-                      <span className="text-[10px] font-semibold text-slate-500 hidden sm:inline">95-100%</span>
+                      <span className="text-[10px] font-semibold text-slate-500">Normal {patientNormalRanges.spo2Lower}-{patientNormalRanges.spo2Upper}%</span>
                     </div>
 
                     {/* Micro-range bar */}
@@ -957,8 +967,8 @@ export const PatientProfile: React.FC<PatientProfileProps> = ({ patient: initial
               const moisture = latestVital ? Math.round(latestVital.moistureLevel) : null;
               const isCalibrating = false;
               const isMisaligned = effectiveMoistureOnline && ((moisture !== null && moisture < 0) || (patient as any).is_diaper_unclipped === true || latestTelem?.is_diaper_unclipped === true || latestTelem?.tape_connected === false);
-              const isWet = effectiveMoistureOnline && !isMisaligned && !isCalibrating && moisture !== null && moisture >= 70;
-              const isDamp = effectiveMoistureOnline && !isMisaligned && !isCalibrating && moisture !== null && moisture >= 30 && !isWet;
+              const isWet = effectiveMoistureOnline && !isMisaligned && !isCalibrating && moisture !== null && moisture >= patientNormalRanges.moistureThreshold;
+              const isDamp = effectiveMoistureOnline && !isMisaligned && !isCalibrating && moisture !== null && moisture > 0 && moisture < patientNormalRanges.moistureThreshold;
 
               let statusText = 'Dry & Clean';
               let statusBadge = 'bg-emerald-50 text-emerald-900 border-emerald-200';
@@ -1025,7 +1035,7 @@ export const PatientProfile: React.FC<PatientProfileProps> = ({ patient: initial
                       <Badge variant="outline" className={`text-[9px] sm:text-[10px] px-1.5 py-0.5 font-bold uppercase tracking-wider ${statusBadge}`}>
                         {statusText}
                       </Badge>
-                      <span className="text-[10px] font-semibold text-slate-500 hidden sm:inline">&lt; 30% Ideal</span>
+                      <span className="text-[10px] font-semibold text-slate-500">Normal &lt; {patientNormalRanges.moistureThreshold}%</span>
                     </div>
 
                     {/* Micro-range bar */}

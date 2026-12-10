@@ -1332,6 +1332,7 @@ router.post('/patients', async (req, res) => {
             ? (req.user.role === 'parent' ? 'Parent' : 'Guardian')
             : 'Primary Caregiver';
 
+        await client.query('BEGIN');
         await client.query(
             `INSERT INTO patient_access (user_id, patient_id, relationship, access_level, invite_status)
              VALUES ($1, $2, $3, 'Edit', 'Active')`,
@@ -1762,6 +1763,7 @@ router.delete('/patients/:patientId/unassign-staff', async (req, res) => {
 // ==========================================
 router.put('/patients/:id', async (req, res) => {
     const client = await pool.connect();
+    let baselineTransactionStarted = false;
     try {
         const patientId = req.params.id;
         const userId = req.user.id;
@@ -1799,8 +1801,11 @@ router.put('/patients/:id', async (req, res) => {
             medicalCondition, medicalConditions, diagnosis, illness, emergencyContact, careNotes,
             ward, room, bed,
             heart_rate, heartRate, baseline_heart_rate,
+            heart_rate_lower, heart_rate_upper, baseline_heart_rate_lower, baseline_heart_rate_upper,
             temperature, baseline_temperature,
+            temperature_lower, temperature_upper, baseline_temperature_lower, baseline_temperature_upper,
             spo2, baseline_spo2,
+            spo2_lower, spo2_upper, baseline_spo2_lower, baseline_spo2_upper,
             moisture_threshold, moistureThreshold, baseline_moisture
         } = req.body;
 
@@ -1901,10 +1906,30 @@ router.put('/patients/:id', async (req, res) => {
             }
         }
 
-        const hrVal = heart_rate ?? heartRate ?? baseline_heart_rate;
-        const tempVal = temperature ?? baseline_temperature;
-        const spo2Val = spo2 ?? baseline_spo2;
+        const baselineData = currentPatient.rows[0].baseline_data || {};
+        const hrLowerVal = heart_rate_lower ?? baseline_heart_rate_lower ?? baselineData.heart_rate_lower;
+        const hrUpperVal = heart_rate_upper ?? baseline_heart_rate_upper ?? baselineData.heart_rate_upper;
+        const tempLowerVal = temperature_lower ?? baseline_temperature_lower ?? baselineData.temperature_lower;
+        const tempUpperVal = temperature_upper ?? baseline_temperature_upper ?? baselineData.temperature_upper;
+        const spo2LowerVal = spo2_lower ?? baseline_spo2_lower ?? baselineData.spo2_lower;
+        const spo2UpperVal = spo2_upper ?? baseline_spo2_upper ?? baselineData.spo2_upper;
+        const hrVal = heart_rate ?? heartRate ?? baseline_heart_rate ?? (hrLowerVal !== undefined && hrUpperVal !== undefined ? (Number(hrLowerVal) + Number(hrUpperVal)) / 2 : undefined);
+        const tempVal = temperature ?? baseline_temperature ?? (tempLowerVal !== undefined && tempUpperVal !== undefined ? (Number(tempLowerVal) + Number(tempUpperVal)) / 2 : undefined);
+        const spo2Val = spo2 ?? baseline_spo2 ?? (spo2LowerVal !== undefined && spo2UpperVal !== undefined ? (Number(spo2LowerVal) + Number(spo2UpperVal)) / 2 : undefined);
         const moistVal = moisture_threshold ?? moistureThreshold ?? baseline_moisture;
+
+        const validRange = (lower, upper, min, max) => {
+            if (lower === undefined && upper === undefined) return true;
+            return lower !== undefined && upper !== undefined &&
+                Number.isFinite(Number(lower)) && Number.isFinite(Number(upper)) &&
+                Number(lower) >= min && Number(upper) <= max && Number(lower) < Number(upper);
+        };
+        if (!validRange(hrLowerVal, hrUpperVal, 20, 250) || !validRange(tempLowerVal, tempUpperVal, 25, 45) || !validRange(spo2LowerVal, spo2UpperVal, 50, 100)) {
+            return res.status(400).json({ success: false, message: 'Baseline lower and upper limits must form a valid range.' });
+        }
+        if (moistVal !== undefined && (!Number.isFinite(Number(moistVal)) || Number(moistVal) < 1 || Number(moistVal) > 100)) {
+            return res.status(400).json({ success: false, message: 'Moisture alert threshold must be from 1 to 100.' });
+        }
 
         const resolvedDiag = medicalCondition ?? diagnosis ?? illness;
         const resolvedConds = Array.isArray(medicalConditions)
@@ -1925,12 +1950,20 @@ router.put('/patients/:id', async (req, res) => {
             room: resolvedRoom,
             bed: resolvedBed,
             ...(hrVal !== undefined && { heart_rate: Number(hrVal) }),
+            ...(hrLowerVal !== undefined && { heart_rate_lower: Number(hrLowerVal) }),
+            ...(hrUpperVal !== undefined && { heart_rate_upper: Number(hrUpperVal) }),
             ...(tempVal !== undefined && { temperature: Number(tempVal) }),
+            ...(tempLowerVal !== undefined && { temperature_lower: Number(tempLowerVal) }),
+            ...(tempUpperVal !== undefined && { temperature_upper: Number(tempUpperVal) }),
             ...(spo2Val !== undefined && { spo2: Number(spo2Val) }),
+            ...(spo2LowerVal !== undefined && { spo2_lower: Number(spo2LowerVal) }),
+            ...(spo2UpperVal !== undefined && { spo2_upper: Number(spo2UpperVal) }),
             ...(moistVal !== undefined && { moisture_threshold: Number(moistVal) })
         };
 
         // [OWASP A05] Parameterized query — identifying fields (name, birthdate) remain locked.
+        await client.query('BEGIN');
+        baselineTransactionStarted = true;
         await client.query(
             `UPDATE patients
              SET baseline_data = $1,
@@ -1947,41 +1980,49 @@ router.put('/patients/:id', async (req, res) => {
             if (hrVal !== undefined) {
                 await client.query(`
                     INSERT INTO patient_baselines (patient_id, vital_name, flag_count, mean_value, lower_bound, upper_bound, updated_at)
-                    VALUES ($1, 'heart_rate', 1, $2, 60, 100, NOW())
+                    VALUES ($1, 'heart_rate', 5, $2, $3, $4, NOW())
                     ON CONFLICT (patient_id, vital_name) DO UPDATE
-                    SET mean_value = EXCLUDED.mean_value, updated_at = NOW()
-                `, [patientId, Number(hrVal)]);
+                    SET mean_value = EXCLUDED.mean_value, lower_bound = EXCLUDED.lower_bound,
+                        upper_bound = EXCLUDED.upper_bound, flag_count = GREATEST(patient_baselines.flag_count, 5), updated_at = NOW()
+                `, [patientId, Number(hrVal), Number(hrLowerVal ?? 60), Number(hrUpperVal ?? 100)]);
             }
             if (tempVal !== undefined) {
                 await client.query(`
                     INSERT INTO patient_baselines (patient_id, vital_name, flag_count, mean_value, lower_bound, upper_bound, updated_at)
-                    VALUES ($1, 'temperature', 1, $2, 36.5, 37.5, NOW())
+                    VALUES ($1, 'temperature', 5, $2, $3, $4, NOW())
                     ON CONFLICT (patient_id, vital_name) DO UPDATE
-                    SET mean_value = EXCLUDED.mean_value, updated_at = NOW()
-                `, [patientId, Number(tempVal)]);
+                    SET mean_value = EXCLUDED.mean_value, lower_bound = EXCLUDED.lower_bound,
+                        upper_bound = EXCLUDED.upper_bound, flag_count = GREATEST(patient_baselines.flag_count, 5), updated_at = NOW()
+                `, [patientId, Number(tempVal), Number(tempLowerVal ?? 36.5), Number(tempUpperVal ?? 37.5)]);
             }
             if (spo2Val !== undefined) {
                 await client.query(`
                     INSERT INTO patient_baselines (patient_id, vital_name, flag_count, mean_value, lower_bound, upper_bound, updated_at)
-                    VALUES ($1, 'spo2', 1, $2, 95, 100, NOW())
+                    VALUES ($1, 'spo2', 5, $2, $3, $4, NOW())
                     ON CONFLICT (patient_id, vital_name) DO UPDATE
-                    SET mean_value = EXCLUDED.mean_value, updated_at = NOW()
-                `, [patientId, Number(spo2Val)]);
+                    SET mean_value = EXCLUDED.mean_value, lower_bound = EXCLUDED.lower_bound,
+                        upper_bound = EXCLUDED.upper_bound, flag_count = GREATEST(patient_baselines.flag_count, 5), updated_at = NOW()
+                `, [patientId, Number(spo2Val), Number(spo2LowerVal ?? 95), Number(spo2UpperVal ?? 100)]);
             }
             if (moistVal !== undefined) {
                 await client.query(`
                     INSERT INTO patient_baselines (patient_id, vital_name, flag_count, mean_value, lower_bound, upper_bound, updated_at)
-                    VALUES ($1, 'moisture', 1, $2, 0, $2, NOW())
+                    VALUES ($1, 'moisture', 5, $2, 0, $2, NOW())
                     ON CONFLICT (patient_id, vital_name) DO UPDATE
-                    SET mean_value = EXCLUDED.mean_value, upper_bound = EXCLUDED.upper_bound, updated_at = NOW()
+                    SET mean_value = EXCLUDED.mean_value, upper_bound = EXCLUDED.upper_bound,
+                        flag_count = GREATEST(patient_baselines.flag_count, 5), updated_at = NOW()
                 `, [patientId, Number(moistVal)]);
             }
         } catch (pbErr) {
-            console.warn('[UPDATE_PATIENT] Upserting patient_baselines notice:', pbErr.message);
+            throw pbErr;
         }
+
+        await client.query('COMMIT');
+        baselineTransactionStarted = false;
 
         res.json({ success: true, message: 'Patient record and baselines updated successfully.', baseline_data: newBaseline });
     } catch (err) {
+        if (baselineTransactionStarted) await client.query('ROLLBACK').catch(() => {});
         // [OWASP A10] Do not expose internal error details to the client
         console.error('Update Patient Error:', err.message);
         res.status(500).json({ success: false, message: 'Failed to update patient record.' });

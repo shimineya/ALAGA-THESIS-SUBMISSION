@@ -122,32 +122,42 @@ function buildRuleDetail(category, summaryMessage) {
  * NOTE: Extreme life-threatening alerts (SpO2 < 85% or HR == 0) are NEVER
  * suppressed, adhering to clinical patient safety standards.
  */
-function isBaselineSuppressed(vitalKey, value, baselines, anomalyType) {
+function findPatientBaseline(vitalKey, baselines, anomalyType = '') {
+    if (!Array.isArray(baselines)) return null;
+    const vital = String(vitalKey || '').toLowerCase();
+    const anomaly = String(anomalyType || '').toLowerCase();
+    return baselines.find(b => {
+        const name = String(b.vital_name || '').toLowerCase();
+        return name === vital || name === anomaly || anomaly.startsWith(`rule_${name}`) || vital.startsWith(name);
+    }) || null;
+}
+
+function getPatientBound(vitalKey, bound, baselines) {
+    const baseline = findPatientBaseline(vitalKey, baselines);
+    const value = baseline?.[`${bound}_bound`];
+    const number = Number(value);
+    return value !== null && value !== undefined && Number.isFinite(number) ? number : null;
+}
+
+function isBaselineSuppressed(vitalKey, value, baselines, anomalyType, patientType = 'adult') {
     if (!baselines || baselines.length === 0) return false;
 
     // Safety override: never suppress life-threatening flatlines or severe hypoxia
     if (vitalKey === 'spo2' && value !== null && value < 85) return false;
     if (vitalKey === 'heart_rate' && (value === 0 || value < 35)) return false;
 
-    return baselines.some(b => {
-        if ((b.flag_count || 0) < 5) return false;
-        const bName = (b.vital_name || '').toLowerCase();
-        const vKey = (vitalKey || '').toLowerCase();
-        const aType = (anomalyType || '').toLowerCase();
-
-        if (bName === vKey || bName === aType) return true;
-        if (aType.startsWith(`rule_${bName}`)) return true;
-        if (vKey.startsWith(bName)) return true;
-
-        // If bounds exist, check if value falls within learned range
-        if (b.lower_bound !== null && b.upper_bound !== null && value !== null) {
-            const num = parseFloat(value);
-            if (!isNaN(num) && num >= b.lower_bound && num <= b.upper_bound) {
-                return true;
-            }
-        }
-        return false;
-    });
+    const baseline = findPatientBaseline(vitalKey, baselines, anomalyType);
+    if (!baseline || (baseline.flag_count || 0) < 5 || value === null || baseline.lower_bound === null || baseline.lower_bound === undefined || baseline.upper_bound === null || baseline.upper_bound === undefined) return false;
+    const lower = Number(baseline.lower_bound);
+    const upper = Number(baseline.upper_bound);
+    const num = Number(value);
+    const limits = CLINICAL_THRESHOLDS[String(patientType).toLowerCase() === 'infant' ? 'infant' : 'adult'];
+    if (vitalKey === 'spo2' && num < CLINICAL_THRESHOLDS.universal.spo2_critical) return false;
+    if (vitalKey === 'heart_rate' && (num >= limits.hr_critical_high || num <= limits.hr_critical_low)) return false;
+    if (vitalKey === 'temperature' && (num >= limits.temp_fever_high || num <= limits.temp_hypo_crit)) return false;
+    // A configured baseline only normalizes readings inside its range. It never
+    // suppresses a new reading just because the vital has the same name.
+    return Number.isFinite(lower) && Number.isFinite(upper) && Number.isFinite(num) && num >= lower && num <= upper;
 }
 
 /**
@@ -181,7 +191,15 @@ function evaluateClinicalRules({
     const hr = typeof heartRate === 'number' && !isNaN(heartRate) ? heartRate : null;
     const temp = typeof temperature === 'number' && !isNaN(temperature) ? temperature : null;
     const sp = typeof spo2 === 'number' && !isNaN(spo2) ? spo2 : null;
-    const moist = moisture === 1 || moisture === true || moisture >= 35 ? 1 : 0;
+    const configuredMoistureThreshold = getPatientBound('moisture', 'upper', baselines);
+    const moistureThreshold = configuredMoistureThreshold ?? 35;
+    const moist = moisture === 1 || moisture === true || Number(moisture) >= moistureThreshold ? 1 : 0;
+    const hrWarningLow = getPatientBound('heart_rate', 'lower', baselines) ?? limits.hr_warning_low;
+    const hrWarningHigh = getPatientBound('heart_rate', 'upper', baselines) ?? limits.hr_warning_high;
+    const tempWarningLow = getPatientBound('temperature', 'lower', baselines) ?? limits.temp_hypo_warn;
+    const tempWarningHigh = getPatientBound('temperature', 'upper', baselines) ?? limits.temp_fever_warn;
+    const spo2WarningLow = getPatientBound('spo2', 'lower', baselines) ?? universal.spo2_warning;
+    const spo2WarningHigh = getPatientBound('spo2', 'upper', baselines) ?? 100;
 
     // ────────────────────────────────────────────────────────────────────────
     // RULE SET 1: CRITICAL CLINICAL THRESHOLDS & BOUNDARIES
@@ -190,7 +208,7 @@ function evaluateClinicalRules({
     // 1. SpO2 Hypoxia Check (Valid physiological SpO2 > 0%; 0% indicates detached probe or standby)
     if (sp !== null && sp > 0) {
         if (sp < universal.spo2_critical) {
-            if (!isBaselineSuppressed('spo2', sp, baselines, 'rule_spo2')) {
+            if (!isBaselineSuppressed('spo2', sp, baselines, 'rule_spo2', patientType)) {
                 alerts.push({
                     vital: 'spo2',
                     anomaly_type: 'rule_spo2',
@@ -202,8 +220,8 @@ function evaluateClinicalRules({
                     rule_code: 'R_SPO2_CRITICAL'
                 });
             }
-        } else if (sp < universal.spo2_warning) {
-            if (!isBaselineSuppressed('spo2', sp, baselines, 'rule_spo2')) {
+        } else if (sp < spo2WarningLow) {
+            if (!isBaselineSuppressed('spo2', sp, baselines, 'rule_spo2', patientType)) {
                 alerts.push({
                     vital: 'spo2',
                     anomaly_type: 'rule_spo2',
@@ -215,6 +233,17 @@ function evaluateClinicalRules({
                     rule_code: 'R_SPO2_WARNING'
                 });
             }
+        } else if (sp > spo2WarningHigh) {
+            alerts.push({
+                vital: 'spo2',
+                anomaly_type: 'rule_spo2',
+                severity: 'warning',
+                value: sp,
+                message: `WARNING: SpO2 at ${sp.toFixed(1)}% — Above patient normal range (${spo2WarningLow}-${spo2WarningHigh}%)`,
+                detail: buildRuleDetail('spo2_low', `Oxygen saturation outside patient normal range (${sp.toFixed(1)}%)`),
+                is_rule_based: true,
+                rule_code: 'R_SPO2_HIGH_RANGE'
+            });
         }
     }
 
@@ -234,7 +263,7 @@ function evaluateClinicalRules({
                 rule_code: 'R_HR_ASYSTOLE'
             });
         } else if (hr >= limits.hr_critical_high) {
-            if (!isBaselineSuppressed('heart_rate', hr, baselines, 'rule_heart_rate')) {
+            if (!isBaselineSuppressed('heart_rate', hr, baselines, 'rule_heart_rate', patientType)) {
                 alerts.push({
                     vital: 'heart_rate',
                     anomaly_type: 'rule_heart_rate_high',
@@ -246,21 +275,21 @@ function evaluateClinicalRules({
                     rule_code: 'R_HR_CRITICAL_HIGH'
                 });
             }
-        } else if (hr > limits.hr_warning_high) {
-            if (!isBaselineSuppressed('heart_rate', hr, baselines, 'rule_heart_rate')) {
+        } else if (hr > hrWarningHigh) {
+            if (!isBaselineSuppressed('heart_rate', hr, baselines, 'rule_heart_rate', patientType)) {
                 alerts.push({
                     vital: 'heart_rate',
                     anomaly_type: 'rule_heart_rate_high',
                     severity: 'warning',
                     value: hr,
-                    message: `WARNING: High Heart Rate (${Math.round(hr)} bpm > ${limits.hr_warning_high})`,
+                    message: `WARNING: High Heart Rate (${Math.round(hr)} bpm > patient upper range ${hrWarningHigh})`,
                     detail: buildRuleDetail('heart_rate_high', `Elevated heart rate (${Math.round(hr)} bpm)`),
                     is_rule_based: true,
                     rule_code: 'R_HR_WARNING_HIGH'
                 });
             }
         } else if (hr <= limits.hr_critical_low) {
-            if (!isBaselineSuppressed('heart_rate', hr, baselines, 'rule_heart_rate')) {
+            if (!isBaselineSuppressed('heart_rate', hr, baselines, 'rule_heart_rate', patientType)) {
                 alerts.push({
                     vital: 'heart_rate',
                     anomaly_type: 'rule_heart_rate_low',
@@ -272,14 +301,14 @@ function evaluateClinicalRules({
                     rule_code: 'R_HR_CRITICAL_LOW'
                 });
             }
-        } else if (hr < limits.hr_warning_low) {
-            if (!isBaselineSuppressed('heart_rate', hr, baselines, 'rule_heart_rate')) {
+        } else if (hr < hrWarningLow) {
+            if (!isBaselineSuppressed('heart_rate', hr, baselines, 'rule_heart_rate', patientType)) {
                 alerts.push({
                     vital: 'heart_rate',
                     anomaly_type: 'rule_heart_rate_low',
                     severity: 'warning',
                     value: hr,
-                    message: `WARNING: Low Heart Rate (${Math.round(hr)} bpm < ${limits.hr_warning_low})`,
+                    message: `WARNING: Low Heart Rate (${Math.round(hr)} bpm < patient lower range ${hrWarningLow})`,
                     detail: buildRuleDetail('heart_rate_low', `Sub-normal heart rate (${Math.round(hr)} bpm)`),
                     is_rule_based: true,
                     rule_code: 'R_HR_WARNING_LOW'
@@ -293,7 +322,7 @@ function evaluateClinicalRules({
     const isTempDetached = temp !== null && (temp <= 30.0 || (hr === 0 && (sp === null || sp === 0)));
     if (temp !== null && !isTempDetached) {
         if (temp >= limits.temp_fever_high) {
-            if (!isBaselineSuppressed('temperature', temp, baselines, 'rule_temperature')) {
+            if (!isBaselineSuppressed('temperature', temp, baselines, 'rule_temperature', patientType)) {
                 alerts.push({
                     vital: 'temperature',
                     anomaly_type: 'rule_temperature_high',
@@ -305,8 +334,8 @@ function evaluateClinicalRules({
                     rule_code: 'R_TEMP_FEVER_CRITICAL'
                 });
             }
-        } else if (temp >= limits.temp_fever_warn) {
-            if (!isBaselineSuppressed('temperature', temp, baselines, 'rule_temperature')) {
+        } else if (temp > tempWarningHigh) {
+            if (!isBaselineSuppressed('temperature', temp, baselines, 'rule_temperature', patientType)) {
                 alerts.push({
                     vital: 'temperature',
                     anomaly_type: 'rule_temperature_high',
@@ -319,7 +348,7 @@ function evaluateClinicalRules({
                 });
             }
         } else if (temp <= limits.temp_hypo_crit) {
-            if (!isBaselineSuppressed('temperature', temp, baselines, 'rule_temperature')) {
+            if (!isBaselineSuppressed('temperature', temp, baselines, 'rule_temperature', patientType)) {
                 alerts.push({
                     vital: 'temperature',
                     anomaly_type: 'rule_temperature_low',
@@ -331,8 +360,8 @@ function evaluateClinicalRules({
                     rule_code: 'R_TEMP_HYPO_CRITICAL'
                 });
             }
-        } else if (temp <= limits.temp_hypo_warn) {
-            if (!isBaselineSuppressed('temperature', temp, baselines, 'rule_temperature')) {
+        } else if (temp < tempWarningLow) {
+            if (!isBaselineSuppressed('temperature', temp, baselines, 'rule_temperature', patientType)) {
                 alerts.push({
                     vital: 'temperature',
                     anomaly_type: 'rule_temperature_low',
@@ -349,8 +378,7 @@ function evaluateClinicalRules({
 
     // 4. Moisture Incontinence Event
     if (moist === 1) {
-        if (!isBaselineSuppressed('moisture', 1, baselines, 'rule_moisture')) {
-            alerts.push({
+        alerts.push({
                 vital: 'moisture',
                 anomaly_type: 'rule_moisture',
                 severity: 'warning',
@@ -359,8 +387,7 @@ function evaluateClinicalRules({
                 detail: buildRuleDetail('prolonged_wetness', 'Diaper moisture event detected'),
                 is_rule_based: true,
                 rule_code: 'R_MOISTURE_ACTIVE'
-            });
-        }
+        });
     }
 
     // ────────────────────────────────────────────────────────────────────────

@@ -94,8 +94,12 @@ class _PatientProfileModalState extends State<PatientProfileModal> {
     final id = (_patient['patient_id'] ?? _patient['id'])?.toString();
     if (id == null) return;
     final values = <String, double>{};
-    for (final key in ['heart_rate', 'temperature', 'spo2', 'moisture_threshold']) {
-      final defaults = {'heart_rate': '75', 'temperature': '36.8', 'spo2': '98', 'moisture_threshold': '30'};
+    const defaults = {
+      'heart_rate_lower': '60', 'heart_rate_upper': '100',
+      'temperature_lower': '36.5', 'temperature_upper': '37.5',
+      'spo2_lower': '95', 'spo2_upper': '100', 'moisture_threshold': '30',
+    };
+    for (final key in defaults.keys) {
       final baselineData = _patient['baseline_data'] is Map ? _patient['baseline_data'] as Map : <String, dynamic>{};
       final raw = _baselineEdits[key] ?? baselineData[key]?.toString() ?? defaults[key]!;
       final value = double.tryParse(raw);
@@ -105,7 +109,7 @@ class _PatientProfileModalState extends State<PatientProfileModal> {
       }
       values[key] = value;
     }
-    if (values['heart_rate']! < 20 || values['heart_rate']! > 250 || values['temperature']! < 25 || values['temperature']! > 45 || values['spo2']! < 50 || values['spo2']! > 100 || values['moisture_threshold']! < 0 || values['moisture_threshold']! > 100) {
+    if (values['heart_rate_lower']! < 20 || values['heart_rate_upper']! > 250 || values['heart_rate_lower']! >= values['heart_rate_upper']! || values['temperature_lower']! < 25 || values['temperature_upper']! > 45 || values['temperature_lower']! >= values['temperature_upper']! || values['spo2_lower']! < 50 || values['spo2_upper']! > 100 || values['spo2_lower']! >= values['spo2_upper']! || values['moisture_threshold']! < 1 || values['moisture_threshold']! > 100) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('One or more baseline values are outside the supported range.')));
       return;
     }
@@ -117,6 +121,9 @@ class _PatientProfileModalState extends State<PatientProfileModal> {
           _patient['baseline_data'] = {
             ...(_patient['baseline_data'] is Map ? _patient['baseline_data'] : <String, dynamic>{}),
             ...values,
+            'heart_rate': (values['heart_rate_lower']! + values['heart_rate_upper']!) / 2,
+            'temperature': (values['temperature_lower']! + values['temperature_upper']!) / 2,
+            'spo2': (values['spo2_lower']! + values['spo2_upper']!) / 2,
           };
           _baselineEdits.clear();
         });
@@ -485,6 +492,17 @@ class _PatientProfileModalState extends State<PatientProfileModal> {
     final baseline = (patient['baseline_data'] is Map)
         ? Map<String, dynamic>.from(patient['baseline_data'])
         : <String, dynamic>{};
+    double baselineNumber(String key, double fallback) {
+      final value = baseline[key];
+      return value is num ? value.toDouble() : double.tryParse(value?.toString() ?? '') ?? fallback;
+    }
+    final hrLower = baselineNumber('heart_rate_lower', 60);
+    final hrUpper = baselineNumber('heart_rate_upper', 100);
+    final tempLower = baselineNumber('temperature_lower', 36.5);
+    final tempUpper = baselineNumber('temperature_upper', 37.5);
+    final spo2Lower = baselineNumber('spo2_lower', 95);
+    final spo2Upper = baselineNumber('spo2_upper', 100);
+    final moistureThreshold = baselineNumber('moisture_threshold', 30);
 
     final name = patient['name'] ?? 'Unknown Patient';
     final room = patient['room'] ?? baseline['room'] ?? 'Home Care';
@@ -541,26 +559,32 @@ class _PatientProfileModalState extends State<PatientProfileModal> {
     final mNum = rawMoist is num ? rawMoist.toInt() : int.tryParse(rawMoist?.toString() ?? '') ?? 0;
     final bool isTapeDisconnected = isMoistureActive && (mNum < 0 || telemetry['is_diaper_unclipped'] == true || telemetry['tape_connected'] == false || patient['is_diaper_unclipped'] == true);
     final bool isMoistCalibrating = isMoistureActive && !isTapeDisconnected && telemetry['is_moisture_calibrating'] == true;
-    final isWet = !isTapeDisconnected && (mNum >= 70 || mNum == 100 || patient['wetness'] == 'Wet');
-    final isDamp = !isTapeDisconnected && (mNum >= 30 && !isWet);
+    final isWet = !isTapeDisconnected && (mNum >= moistureThreshold || patient['wetness'] == 'Wet');
+    final isDamp = !isTapeDisconnected && mNum > 0 && mNum < moistureThreshold;
 
     // Heart Rate config
     final hr = !isVitalsActive ? '--' : isVitalsCalibrating ? 'Acquiring...' : isHrMisaligned ? vitalsIssueVal : '$hrNum';
-    final hrBadge = !isVitalsActive ? 'OFFLINE' : isVitalsCalibrating ? 'ACQUIRING' : isHrMisaligned ? vitalsIssueBadge : (hrNum != null && (hrNum > 120 || hrNum < 50) ? 'CRITICAL' : 'NORMAL');
-    final hrBadgeColor = !isVitalsActive ? const Color(0xFF64748B) : isVitalsCalibrating ? const Color(0xFF0891B2) : isHrMisaligned ? const Color(0xFFB45309) : (hrBadge == 'CRITICAL' ? const Color(0xFFDC2626) : const Color(0xFF16A34A));
-    final hrBadgeBg = !isVitalsActive ? const Color(0xFFF1F5F9) : isVitalsCalibrating ? const Color(0xFFECFEFF) : isHrMisaligned ? const Color(0xFFFEF3C7) : (hrBadge == 'CRITICAL' ? const Color(0xFFFEE2E2) : const Color(0xFFDCFCE7));
+    final hrCritical = hrNum != null && (hrNum > 120 || hrNum < 50);
+    final hrOutsideRange = hrNum != null && hrNum > 0 && (hrNum < hrLower || hrNum > hrUpper);
+    final hrBadge = !isVitalsActive ? 'OFFLINE' : isVitalsCalibrating ? 'ACQUIRING' : isHrMisaligned ? vitalsIssueBadge : hrCritical ? 'CRITICAL' : hrOutsideRange ? 'OUT OF RANGE' : 'NORMAL';
+    final hrBadgeColor = !isVitalsActive ? const Color(0xFF64748B) : isVitalsCalibrating ? const Color(0xFF0891B2) : isHrMisaligned ? const Color(0xFFB45309) : hrCritical ? const Color(0xFFDC2626) : hrOutsideRange ? const Color(0xFFB45309) : const Color(0xFF16A34A);
+    final hrBadgeBg = !isVitalsActive ? const Color(0xFFF1F5F9) : isVitalsCalibrating ? const Color(0xFFECFEFF) : isHrMisaligned ? const Color(0xFFFEF3C7) : hrCritical ? const Color(0xFFFEE2E2) : hrOutsideRange ? const Color(0xFFFEF3C7) : const Color(0xFFDCFCE7);
 
     // Temperature config
     final temp = !isVitalsActive ? '--' : isVitalsCalibrating ? 'Acquiring...' : isTempMisaligned ? vitalsIssueVal : (tempNum != null && tempNum > 0 ? '${tempNum.toStringAsFixed(1)}°C' : '--');
-    final tempBadge = !isVitalsActive ? 'OFFLINE' : isVitalsCalibrating ? 'ACQUIRING' : isTempMisaligned ? vitalsIssueBadge : (tempNum != null && tempNum > 38.0 ? 'FEVER' : 'NORMAL');
-    final tempBadgeColor = !isVitalsActive ? const Color(0xFF64748B) : isVitalsCalibrating ? const Color(0xFF0891B2) : isTempMisaligned ? const Color(0xFFB45309) : (tempBadge == 'FEVER' ? const Color(0xFFDC2626) : const Color(0xFF16A34A));
-    final tempBadgeBg = !isVitalsActive ? const Color(0xFFF1F5F9) : isVitalsCalibrating ? const Color(0xFFECFEFF) : isTempMisaligned ? const Color(0xFFFEF3C7) : (tempBadge == 'FEVER' ? const Color(0xFFFEE2E2) : const Color(0xFFDCFCE7));
+    final tempOutsideRange = tempNum != null && !isTempMisaligned && (tempNum < tempLower || tempNum > tempUpper);
+    final tempIsFever = tempNum != null && tempNum > 38.0;
+    final tempBadge = !isVitalsActive ? 'OFFLINE' : isVitalsCalibrating ? 'ACQUIRING' : isTempMisaligned ? vitalsIssueBadge : tempIsFever ? 'FEVER' : tempOutsideRange ? 'OUT OF RANGE' : 'NORMAL';
+    final tempBadgeColor = !isVitalsActive ? const Color(0xFF64748B) : isVitalsCalibrating ? const Color(0xFF0891B2) : isTempMisaligned ? const Color(0xFFB45309) : tempIsFever ? const Color(0xFFDC2626) : tempOutsideRange ? const Color(0xFFB45309) : const Color(0xFF16A34A);
+    final tempBadgeBg = !isVitalsActive ? const Color(0xFFF1F5F9) : isVitalsCalibrating ? const Color(0xFFECFEFF) : isTempMisaligned ? const Color(0xFFFEF3C7) : tempIsFever ? const Color(0xFFFEE2E2) : tempOutsideRange ? const Color(0xFFFEF3C7) : const Color(0xFFDCFCE7);
 
     // SpO2 config
     final spo2 = !isVitalsActive ? '--' : isVitalsCalibrating ? 'Acquiring...' : isSpo2Misaligned ? vitalsIssueVal : (spo2Num != null && spo2Num > 0 ? '$spo2Num%' : '--');
-    final spo2Badge = !isVitalsActive ? 'OFFLINE' : isVitalsCalibrating ? 'ACQUIRING' : isSpo2Misaligned ? vitalsIssueBadge : (spo2Num != null && spo2Num < 90 ? 'HYPOXIA' : 'OPTIMAL');
-    final spo2BadgeColor = !isVitalsActive ? const Color(0xFF64748B) : isVitalsCalibrating ? const Color(0xFF0891B2) : isSpo2Misaligned ? const Color(0xFFB45309) : (spo2Badge == 'HYPOXIA' ? const Color(0xFFDC2626) : const Color(0xFF16A34A));
-    final spo2BadgeBg = !isVitalsActive ? const Color(0xFFF1F5F9) : isVitalsCalibrating ? const Color(0xFFECFEFF) : isSpo2Misaligned ? const Color(0xFFFEF3C7) : (spo2Badge == 'HYPOXIA' ? const Color(0xFFFEE2E2) : const Color(0xFFDCFCE7));
+    final spo2Critical = spo2Num != null && spo2Num < 90;
+    final spo2OutsideRange = spo2Num != null && spo2Num > 0 && (spo2Num < spo2Lower || spo2Num > spo2Upper);
+    final spo2Badge = !isVitalsActive ? 'OFFLINE' : isVitalsCalibrating ? 'ACQUIRING' : isSpo2Misaligned ? vitalsIssueBadge : spo2Critical ? 'HYPOXIA' : spo2OutsideRange ? 'OUT OF RANGE' : 'OPTIMAL';
+    final spo2BadgeColor = !isVitalsActive ? const Color(0xFF64748B) : isVitalsCalibrating ? const Color(0xFF0891B2) : isSpo2Misaligned ? const Color(0xFFB45309) : spo2Critical ? const Color(0xFFDC2626) : spo2OutsideRange ? const Color(0xFFB45309) : const Color(0xFF16A34A);
+    final spo2BadgeBg = !isVitalsActive ? const Color(0xFFF1F5F9) : isVitalsCalibrating ? const Color(0xFFECFEFF) : isSpo2Misaligned ? const Color(0xFFFEF3C7) : spo2Critical ? const Color(0xFFFEE2E2) : spo2OutsideRange ? const Color(0xFFFEF3C7) : const Color(0xFFDCFCE7);
 
     // Moisture config
     final safeMNum = mNum < 0 ? 0 : mNum;
@@ -711,13 +735,20 @@ class _PatientProfileModalState extends State<PatientProfileModal> {
                     Text('These values are saved to the patient record and used by backend AI monitoring.', style: GoogleFonts.albertSans(fontSize: 12, color: const Color(0xFF64748B))),
                     const SizedBox(height: 16),
                     ...[
-                      ('heart_rate', 'Heart rate (bpm)'),
-                      ('temperature', 'Temperature (°C)'),
-                      ('spo2', 'SpO₂ (%)'),
+                      ('heart_rate_lower', 'Heart rate lower limit (bpm)'),
+                      ('heart_rate_upper', 'Heart rate upper limit (bpm)'),
+                      ('temperature_lower', 'Temperature lower limit (°C)'),
+                      ('temperature_upper', 'Temperature upper limit (°C)'),
+                      ('spo2_lower', 'SpO₂ lower limit (%)'),
+                      ('spo2_upper', 'SpO₂ upper limit (%)'),
                       ('moisture_threshold', 'Moisture alert threshold (%)'),
                     ].map((field) {
                       final baseData = _patient['baseline_data'] is Map ? _patient['baseline_data'] as Map : <String, dynamic>{};
-                      final defaults = {'heart_rate': '75', 'temperature': '36.8', 'spo2': '98', 'moisture_threshold': '30'};
+                      const defaults = {
+                        'heart_rate_lower': '60', 'heart_rate_upper': '100',
+                        'temperature_lower': '36.5', 'temperature_upper': '37.5',
+                        'spo2_lower': '95', 'spo2_upper': '100', 'moisture_threshold': '30',
+                      };
                       final initial = baseData[field.$1]?.toString() ?? defaults[field.$1]!;
                       return Padding(
                         padding: const EdgeInsets.only(bottom: 14),
@@ -876,6 +907,7 @@ class _PatientProfileModalState extends State<PatientProfileModal> {
                           label: 'HEART RATE',
                           value: hr,
                           unit: isDeviceActive && !isHrMisaligned && !isVitalsCalibrating ? 'bpm' : '',
+                          normalRangeText: 'Normal: ${hrLower.toStringAsFixed(0)}-${hrUpper.toStringAsFixed(0)} bpm',
                           badgeText: hrBadge,
                           badgeColor: hrBadgeColor,
                           badgeBg: hrBadgeBg,
@@ -894,6 +926,7 @@ class _PatientProfileModalState extends State<PatientProfileModal> {
                           label: 'BODY TEMP',
                           value: temp,
                           unit: '',
+                          normalRangeText: 'Normal: ${tempLower.toStringAsFixed(1)}-${tempUpper.toStringAsFixed(1)} °C',
                           badgeText: tempBadge,
                           badgeColor: tempBadgeColor,
                           badgeBg: tempBadgeBg,
@@ -916,6 +949,7 @@ class _PatientProfileModalState extends State<PatientProfileModal> {
                           label: 'OXYGEN SPO2',
                           value: spo2,
                           unit: '',
+                          normalRangeText: 'Normal: ${spo2Lower.toStringAsFixed(0)}-${spo2Upper.toStringAsFixed(0)}%',
                           badgeText: spo2Badge,
                           badgeColor: spo2BadgeColor,
                           badgeBg: spo2BadgeBg,
@@ -934,6 +968,7 @@ class _PatientProfileModalState extends State<PatientProfileModal> {
                           label: 'DIAPER SENSOR',
                           value: wetnessVal,
                           unit: '',
+                          normalRangeText: 'Alert at: ${moistureThreshold.toStringAsFixed(0)}%+',
                           badgeText: wetnessBadge,
                           badgeColor: wetnessBadgeColor,
                           badgeBg: wetnessBadgeBg,
@@ -1475,6 +1510,7 @@ class _PatientProfileModalState extends State<PatientProfileModal> {
     bool isCalibrating = false,
     bool isMisaligned = false,
     String? helperText,
+    String? normalRangeText,
   }) {
     return Container(
       padding: const EdgeInsets.all(14),
@@ -1565,6 +1601,17 @@ class _PatientProfileModalState extends State<PatientProfileModal> {
                 ],
               ],
             ),
+          if (normalRangeText != null && normalRangeText.isNotEmpty) ...[
+            const SizedBox(height: 2),
+            Text(
+              normalRangeText,
+              style: GoogleFonts.albertSans(
+                fontSize: 9.5,
+                fontWeight: FontWeight.w600,
+                color: const Color(0xFF64748B),
+              ),
+            ),
+          ],
           if (helperText != null && helperText.isNotEmpty) ...[
             const SizedBox(height: 2),
             Text(

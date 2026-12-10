@@ -2025,6 +2025,8 @@ app.post('/api/device/data', async (req, res) => {
                     [patientId]
                 ).catch(() => ({ rows: [] }));
                 const patientBaselines = baselinesRes.rows || [];
+                const configuredMoistureThreshold = Number(patientBaselines.find(b => b.vital_name === 'moisture')?.upper_bound);
+                const moistureThreshold = Number.isFinite(configuredMoistureThreshold) ? configuredMoistureThreshold : 35;
 
                 // Query recent telemetry history for this patient
                 const recentHistoryRes = await pool.query(
@@ -2042,7 +2044,7 @@ app.post('/api/device/data', async (req, res) => {
                     heartRate: hr,
                     temperature: temp,
                     spo2: sp,
-                    moisture: moist >= 35 ? 1 : 0,
+                    moisture: moist,
                     patientType: patientType,
                     baselines: patientBaselines,
                     recentHistory: recentHistory
@@ -2050,14 +2052,14 @@ app.post('/api/device/data', async (req, res) => {
 
                 // Run 3-Feature OC-SVM AI prediction when valid physiological vitals or active moisture are present
                 let aiResult = { alerts: [], ocsvm_result: 'unavailable' };
-                if ((hr > 30 && temp > 25 && sp > 50) || moist >= 35) {
+                if ((hr > 30 && temp > 25 && sp > 50) || moist >= moistureThreshold) {
                     try {
                         aiResult = await runPrediction({
                             patient_id  : patientId,
                             heart_rate  : hr,
                             temperature : temp,
                             spo2        : sp,
-                            moisture    : moist >= 35 ? 1 : 0,
+                            moisture    : moist >= moistureThreshold ? 1 : 0,
                             patient_type: patientType,
                             baselines   : patientBaselines
                         });
