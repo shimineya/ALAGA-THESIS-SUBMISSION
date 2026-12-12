@@ -76,6 +76,8 @@ The repository brings together the device firmware, backend API, PostgreSQL sche
 - [Operations and Troubleshooting](#operations-and-troubleshooting)
 - [Known Integration Details](#known-integration-details)
 - [Project Limitations](#project-limitations)
+- [Project Information and Credits](#project-information-and-credits)
+- [Ownership, Rights, and Legal Notice](#ownership-rights-and-legal-notice)
 
 ## System Architecture
 
@@ -402,3 +404,35 @@ This system handles sensitive health, identity, and care-team data. Before real 
 ## Project Limitations
 
 This repository contains substantial application code and supporting artifacts, but its presence alone does not prove that all environments, hardware revisions, routes, migrations, or model assets are mutually compatible. Review deployment-specific configuration and perform appropriate engineering, security, clinical, and device validation before operational use. This documentation is a source map and setup aid, not clinical guidance or a substitute for validation.
+
+## Project Information and Credits
+
+This repository contains the consolidated source code and supporting project documentation for the ALAGA college thesis project. The project title is **Alaga: A Smart Diaper and Vital Signs Monitoring System Utilizing One-Class SVM Algorithm with Mobile Integration for Infant, Patient Comfort and Caregiver Efficiency**.
+
+The study was prepared for the Information and Communications Technology Program of STI College Novaliches in partial fulfilment of the requirements for the degree of Bachelor of Science in Computer Science.
+
+The repository brings together ESP32 sensor firmware, the backend API and database assets, AI inference components, and the web and mobile applications in one thesis submission repository.
+
+Before running any database migration or deployment operation, review the relevant script and confirm the target environment. Never commit local environment files, credentials, or private patient data to the repository.
+
+### Denisse Andrea M. Cabanela — System Analyst and Lead Programmer
+
+- Analyzed system requirements and translated care and monitoring workflows into technical features.
+- Contributed to system architecture and coordination across the backend, database, AI inference, web, mobile, and device integration components.
+- Led implementation work, integration, and technical problem-solving across the system modules.
+- Prepared and maintained technical documentation to support development, integration, and project handover.
+
+### Princess Althea G. Nivera — Project Manager and Quality Assurance
+
+- Coordinated project planning, milestones, task assignments, and team communication.
+- Tracked project requirements and implementation progress across the system components.
+- Supported quality assurance by preparing test scenarios, reviewing expected workflows, and recording issues found during evaluation.
+- Coordinated retesting and follow-up on reported issues and helped document project status and quality findings.
+
+## Ownership, Rights, and Legal Notice
+
+ALAGA-specific source code, documentation, designs, and other project materials are attributed to the project authors, subject to applicable institutional policies, agreements, and third-party rights. This notice summarizes project attribution and does not replace any applicable institutional policy or written agreement.
+
+Third-party libraries, frameworks, model assets, APIs, and other external materials remain subject to their respective owners' licenses and terms. Their inclusion in this repository does not transfer ownership or grant rights beyond those terms. Check the relevant license and service terms before copying, modifying, redistributing, or deploying third-party components.
+
+Unless a separate license or written permission says otherwise, access to this repository should not be interpreted as a grant to reuse or redistribute original ALAGA project materials. Sensor readings and anomaly outputs are intended as software decision-support information; they are not a medical diagnosis or a substitute for assessment by qualified care professionals.
