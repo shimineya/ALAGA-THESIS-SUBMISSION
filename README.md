@@ -8,13 +8,13 @@ A thesis project integrating ESP32 sensor devices, AI-assisted anomaly detection
 
 </div>
 
-## Abstract
+## Project Overview
 
 ALAGA is a connected patient monitoring system designed to bring sensor telemetry and care coordination into one platform. ESP32 devices collect vital-sign and moisture readings and send them to a Node.js/Express API. The backend validates device data, stores readings in PostgreSQL, evaluates clinical rules and Python-based anomaly inference, and makes patient, device, and alert information available to authorized users through React web and Flutter mobile clients.
 
-The repository includes device firmware, API routes and services, database schema and migration assets, an AI inference implementation with model artifacts, and the two client applications. The sections below document the system scope, modules, data flow, and development setup based on the checked-in source.
+The repository brings together the device firmware, backend API, PostgreSQL schema assets, AI inference code and model artifacts, and both client applications. The system is intended to support infant and patient comfort monitoring and improve caregiver access to readings and care workflows. This README documents the checked-in implementation; it does not claim clinical validation or regulatory certification.
 
-## Project objectives
+## Project Objectives
 
 - Integrate sensor devices with a centralized patient monitoring API.
 - Present patient readings, device status, alerts, schedules, and care workflows through web and mobile interfaces.
@@ -22,39 +22,62 @@ The repository includes device firmware, API routes and services, database schem
 - Support role-based workflows for caregivers, parents/guardians, medical staff, facility administrators, and system administrators.
 - Keep device, patient, assignment, alert, and audit information in a shared PostgreSQL-backed system.
 
-## Key features
+## Key Features
 
-- Vital-sign and moisture sensing using ESP32 firmware.
-- Device registration, token-based device authentication, pairing, and assignment workflows.
-- Patient records, care teams, caregiver invitations, schedules, and care logs.
-- Clinical and system alert review, acknowledgement, flagging, and synchronization.
-- Rule and patient-baseline evaluation alongside One-Class SVM inference.
-- Role-aware dashboards and modules for caregiver, facility, and system administration.
-- Reporting, device diagnostics, firmware management, audit, and compliance-related screens.
-- Responsive access through a React web application and a Flutter mobile application.
+### Sensor Devices
+
+- Separate ESP32 firmware for vital signs and smart-diaper moisture sensing.
+- Sensor sampling and conversion for heart rate, SpO2, temperature, moisture percentage, and device/battery telemetry where supported by the selected firmware.
+- Wi-Fi provisioning, local setup/diagnostic interfaces, and configurable device settings.
+
+### Backend and Care Workflows
+
+- Device registration, token-based device authentication, patient pairing, and assignment workflows.
+- Patient records, care teams, caregiver invitations, schedules, care logs, and baseline management.
+- Clinical and system alert review, acknowledgement, flagging, audit, and synchronization.
+- Role-based caregiver, facility, and system-administration routes.
+
+### AI-Assisted Anomaly Detection
+
+- Patient-specific baselines and clinical rules evaluated with sensor readings.
+- Python inference using a persisted One-Class SVM model and scaler.
+- Alert merging and status results exposed to the care applications as decision support.
+
+### Web Application
+
+- Patient, device, and care-team management dashboards.
+- Clinical alerts, AI insights, reports, schedules, device diagnostics, and firmware workflows.
+- Facility administration, system administration, access controls, audit, and compliance screens.
+
+### Mobile Application
+
+- Authenticated session and profile workflows, patient and device management, and dashboards.
+- Alerts, schedules, reports, AI insights, care coordination, and notification services.
+- Secure local session storage and API access through a shared mobile API service.
 
 ## Contents
 
-- [Abstract](#abstract)
-- [Project objectives](#project-objectives)
-- [Key features](#key-features)
-- [System at a glance](#system-at-a-glance)
-- [Repository layout](#repository-layout)
-- [End-to-end data flow](#end-to-end-data-flow)
-- [Backend API](#backend-api)
-- [AI and anomaly processing](#ai-and-anomaly-processing)
+- [Project Overview](#project-overview)
+- [Project Objectives](#project-objectives)
+- [Key Features](#key-features)
+- [System Architecture](#system-architecture)
+- [Technology Stack](#technology-stack)
+- [Repository Structure](#repository-structure)
+- [End-to-End Data Flow](#end-to-end-data-flow)
+- [Backend and API](#backend-and-api)
+- [AI and Anomaly Detection](#ai-and-anomaly-detection)
 - [Database](#database)
-- [ESP32 devices](#esp32-devices)
-- [Web application](#web-application)
-- [Mobile application](#mobile-application)
-- [Local development setup](#local-development-setup)
-- [Configuration reference](#configuration-reference)
-- [Security and privacy notes](#security-and-privacy-notes)
-- [Operations and troubleshooting](#operations-and-troubleshooting)
-- [Known integration details](#known-integration-details)
-- [Project limitations](#project-limitations)
+- [Sensor Devices](#sensor-devices)
+- [Web Application](#web-application)
+- [Mobile Application](#mobile-application)
+- [Installation and Setup](#installation-and-setup)
+- [Environment Configuration](#environment-configuration)
+- [Security and Privacy](#security-and-privacy)
+- [Operations and Troubleshooting](#operations-and-troubleshooting)
+- [Known Integration Details](#known-integration-details)
+- [Project Limitations](#project-limitations)
 
-## System at a glance
+## System Architecture
 
 | Layer | Main location | Responsibility |
 |---|---|---|
@@ -66,7 +89,7 @@ The repository includes device firmware, API routes and services, database schem
 | Web client | `web-app/` | Role-aware desktop/browser interface for patient, device, alert, reporting, care, and administrative workflows. |
 | Mobile client | `mobile-app/` | Flutter application for sign-in/session handling, dashboards, patients, devices, alerts, schedules, reports, and related care tasks. |
 
-### System architecture
+### Component Diagram
 
 ```mermaid
 flowchart LR
@@ -90,7 +113,7 @@ flowchart LR
     MOBILE <--> API
 ```
 
-### Technology stack
+## Technology Stack
 
 | Component | Technologies |
 |---|---|
@@ -101,7 +124,7 @@ flowchart LR
 | Device firmware | ESP32/Arduino C++, Wi-Fi, sensor libraries, Preferences/NVS configuration |
 | Data and deployment assets | PostgreSQL SQL schema/migrations, Netlify configuration, environment-based deployment settings |
 
-## Repository layout
+## Repository Structure
 
 ```text
 .
@@ -124,7 +147,7 @@ flowchart LR
 
 Build output, dependency folders, local environment files, and generated artifacts may exist on developer machines but are not application source. Follow `.gitignore`; do not commit credentials, local database dumps containing real patient data, build output, or runtime uploads.
 
-## End-to-end data flow
+## End-to-End Data Flow
 
 1. A vital-sign or moisture ESP32 samples its sensor inputs, derives telemetry values, and associates them with a configured serial number and device token.
 2. The backend sensor route validates the payload, looks up the device and token hash in the device whitelist, and resolves the patient assignment.
@@ -135,9 +158,9 @@ Build output, dependency folders, local environment files, and generated artifac
 
 Sensor readings and derived alerts are decision-support information. Care teams remain responsible for interpreting them and following their clinical procedures.
 
-## Backend API
+## Backend and API
 
-### Runtime and entry point
+### Runtime and Entry Point
 
 The API is a Node.js application using Express 5. The main startup and route-registration file is `backend/index.js`; the connection pool is in `backend/db.js`. The backend package scripts are:
 
@@ -149,7 +172,7 @@ npm start
 
 The server listens on `PORT` (default `3000`). It loads environment settings with `dotenv`, configures CORS, request security/rate-limit middleware, and mounts feature routers. Use the backend package manifest and source as the authoritative list of dependencies and scripts.
 
-### Route groups
+### Route Groups
 
 The main application mounts route modules under these prefixes:
 
@@ -169,17 +192,17 @@ The main application mounts route modules under these prefixes:
 
 Authentication endpoints and additional application routes are also defined directly or mounted elsewhere in `backend/index.js`; inspect that file for the live route map. Access rules are enforced in backend middleware/route handlers. Client-side visibility is not an authorization boundary.
 
-### Telemetry and alerts
+### Telemetry and Alerts
 
 `routes/sensorRoutes.js` validates heart rate, temperature, SpO2, and moisture values; authenticates device traffic with the serial and device token headers; looks up patient baselines; runs prediction/rule processing; and handles patient-facing status/history access. The sensor route uses `X-Device-Serial` and `X-Device-Token` for device authentication.
 
 `services/ruleAnomalyEngine.js` contains baseline helpers and the clinical rule/AI alert merge logic. `services/alertRealtimeService.js` coordinates alert publication and connected-client access refresh. `services/hardwareDiagnosticsService.js` handles hardware diagnostic alert recording. `routes/alertsRoutes.js` exposes clinical and system alert actions, including acknowledgement and notes.
 
-### Authentication and authorization
+### Authentication and Authorization
 
 `middleware/authMiddleware.js` provides token and authorization support used by route modules. Role and permission checks are used throughout the administrative, facility, caregiver, and system-administration routes. The web client has a matching module registry/default map for UI visibility, but server-side checks remain the authority. Patient/facility scoping and assignment checks should be reviewed in the relevant endpoint whenever a new data-access path is added.
 
-### Other backend services
+### Other Backend Services
 
 - `services/alagarAIService.js`: invokes the prediction worker and exposes prediction orchestration to backend routes.
 - `services/emailService.js`: email-related workflow support.
@@ -187,7 +210,7 @@ Authentication endpoints and additional application routes are also defined dire
 - `services/hardwareDiagnosticsService.js`: device diagnostic and hardware alert processing.
 - `services/alertRealtimeService.js`: alert synchronization/broadcast support.
 
-## AI and anomaly processing
+## AI and Anomaly Detection
 
 The repository includes both backend-side Python integration and a standalone inference service:
 
@@ -210,25 +233,25 @@ The code references tables including (not limited to) users, patients, patient a
 
 `backend/db.js` contains startup compatibility migrations for selected columns. Separate migration scripts may be project- or deployment-specific. Review and run schema changes against the intended database with a backup and a migration plan; do not assume that starting the API applies every migration in the repository.
 
-## ESP32 devices
+## Sensor Devices
 
 Firmware is under `device-code/`. It contains two vital-sign versions and two moisture-sensor versions; check the source and device inventory before selecting a sketch for a board.
 
-### Vital-sign sensor
+### Vital-Sign Sensor
 
 `VitalSignsSensor.ino` is a multi-sensor ESP32 firmware sketch. Its documented sensor inputs include a MAX30102 for heart rate/SpO2, an NTC thermistor for temperature, a moisture probe, and a battery voltage input. It includes Wi-Fi provisioning/configuration, device-side telemetry, packet sequence/uptime information, and a local setup/diagnostic web interface. The alternate version is `VitalSignsSensor2.ino`.
 
-### Moisture sensor
+### Moisture Sensor
 
 `WetnessSensor.ino` is the ESP32 moisture device sketch. It supports digital/analog moisture configurations, ADC sampling and percentage conversion, battery telemetry, Wi-Fi configuration, device settings stored in NVS/Preferences, and a local setup interface. The alternate version is `WetnessSensor2.ino`.
 
-### Device provisioning and pairing
+### Device Provisioning and Pairing
 
 Device registration and patient pairing are handled by caregiver/facility/system administration routes. The backend whitelist stores device identity and a token hash used during sensor authentication. Device setup defaults embedded in firmware are development defaults; replace them during provisioning and use unique credentials/tokens per device. Never treat a shared sample token or setup password as secure deployment configuration.
 
 Board pin assignments, sensor types, calibration constants, server URL, serial format, and supported payload must match the actual hardware and backend route. Review [Known integration details](#known-integration-details) before flashing or commissioning hardware.
 
-## Web application
+## Web Application
 
 The web client is a React 18 + TypeScript application built with Vite. Source is under `web-app/src/`; Vite configuration and package scripts are in `web-app/`.
 
@@ -240,7 +263,7 @@ npm run dev
 
 For a production bundle, use `npm run build`. The app bootstrap is `src/main.tsx`; route composition and protected navigation are in `src/App.tsx`. API/client configuration is in `src/lib/config.ts`, authentication state in `src/lib/auth-context.tsx`, and role/module defaults in `src/lib/rbac-registry.ts`.
 
-### Main web areas
+### Main Web Areas
 
 - **Overview dashboards:** general, caregiver, medical-staff, facility, and system-administration summaries.
 - **Patient records:** patient roster, onboarding, profiles, histories, baselines, care logs, and care-team management.
@@ -255,7 +278,7 @@ Role-specific hub components are in `src/components/hubs/`, with facility admini
 
 The repository includes `netlify.toml` for web hosting configuration. Deployment still requires correct API base URL, allowed backend origins, build configuration, and environment management for the target environment.
 
-## Mobile application
+## Mobile Application
 
 The mobile client is a Flutter/Dart application under `mobile-app/`. It uses Flutter SDK 3.x constraints and packages for HTTP, secure storage, biometrics, image picking, local authentication, PDF creation, and UI styling.
 
@@ -269,13 +292,13 @@ Use the Flutter tooling and platform-specific setup for Android/iOS builds. Conf
 
 `lib/main.dart` initializes preferences, loads `.env`, initializes alert notification monitoring, and starts the app. `SessionGate` checks a saved session and validates it against the permissions endpoint. `lib/services/api_service.dart` centralizes URI construction, headers, authentication, response parsing, and API calls. Session model/storage code is under `lib/models/` and `lib/services/`.
 
-### Main mobile areas
+### Main Mobile Areas
 
 The `lib/pages/` directory contains login/start/profile flows, dashboard, patient/device management, assignments, reports, settings, notifications, medication tracking, AI insights, and manual/help pages. `lib/widgets/` contains shared patient/tour components; `lib/theme/` defines visual styles. Alert and schedule services handle client-side notification/synchronization and reminder behavior.
 
 Mobile configuration currently declares `.env` as a Flutter asset. Do not put server secrets, database credentials, signing secrets, or privileged API keys in a client-side environment file: values bundled into a mobile app can be extracted. The app should contain only public configuration such as the API base URL.
 
-## Local development setup
+## Installation and Setup
 
 ### Prerequisites
 
@@ -324,11 +347,11 @@ Mobile configuration currently declares `.env` as a Flutter asset. Do not put se
 
 3. For a physical device, use a host address reachable over the LAN or a deployed HTTPS endpoint.
 
-### Inference service and devices
+### Inference Service and Devices
 
 The Python inference dependency set and standalone HTTP service should be configured according to their source files and model requirements. Device firmware must be built for the correct ESP32 board, provisioned with unique device/network credentials, and configured to send the payload expected by the selected backend ingestion endpoint. See [Known integration details](#known-integration-details).
 
-## Configuration reference
+## Environment Configuration
 
 Variable names and fallback behavior can vary by module. Search the source for the exact variable before deployment. Common configuration categories include:
 
@@ -344,7 +367,7 @@ Variable names and fallback behavior can vary by module. Search the source for t
 
 Use separate values for development, staging, and production. Keep private keys and passwords in deployment secret storage. Never commit populated `.env` files. Rotate any credential that has been committed, embedded in firmware, shared, or included in screenshots/logs.
 
-## Security and privacy notes
+## Security and Privacy
 
 This system handles sensitive health, identity, and care-team data. Before real deployment:
 
@@ -358,7 +381,7 @@ This system handles sensitive health, identity, and care-team data. Before real 
 - Configure CORS, rate limits, upload restrictions, email providers, and file storage for the deployment environment.
 - Review applicable privacy, security, medical-device, and healthcare regulations with qualified organizational reviewers. Source comments mentioning standards do not establish compliance or certification.
 
-## Operations and troubleshooting
+## Operations and Troubleshooting
 
 - **API cannot connect to PostgreSQL:** verify database URL/host, credentials, network allowlists, TLS mode, schema, and migrations.
 - **Browser request blocked:** confirm the exact frontend origin is included in backend CORS configuration and the API URL is correct.
@@ -368,7 +391,7 @@ This system handles sensitive health, identity, and care-team data. Before real 
 - **Client sees no alert:** check that the reading was stored, rule/baseline evaluation completed, alert was persisted, the user's patient access is valid, and alert synchronization is active.
 - **Firmware update not available:** check uploaded firmware metadata/version, device compatibility, backend download routes, and the device's update/check-in flow.
 
-## Known integration details
+## Known Integration Details
 
 - `backend/routes/sensorRoutes.js` mounts sensor ingestion at `/api/sensor/reading` and expects `X-Device-Serial` and `X-Device-Token` headers.
 - The current ESP32 vital-sign and moisture sketches define a default server URL ending in `/api/device/data`. That path does not match the mounted Express ingestion path above. Verify the active firmware's actual request path and payload, then configure firmware/backend consistently before expecting live readings. Do not assume that changing the URL alone is sufficient; check payload field names and authentication headers too.
@@ -376,6 +399,6 @@ This system handles sensitive health, identity, and care-team data. Before real 
 - The project contains multiple firmware versions and multiple schema/migration utilities. Confirm the chosen version and migration order against the target environment.
 - A firmware binary, local build, or populated database is not required to understand the source and may not be appropriate to commit or publish.
 
-## Project limitations
+## Project Limitations
 
 This repository contains substantial application code and supporting artifacts, but its presence alone does not prove that all environments, hardware revisions, routes, migrations, or model assets are mutually compatible. Review deployment-specific configuration and perform appropriate engineering, security, clinical, and device validation before operational use. This documentation is a source map and setup aid, not clinical guidance or a substitute for validation.
