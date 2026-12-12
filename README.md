@@ -1,11 +1,43 @@
-# ALAGA Patient Monitoring System
+<div align="center">
 
-ALAGA is a multi-client patient monitoring and care coordination system. It combines ESP32 sensor devices, an Express API backed by PostgreSQL, Python-based anomaly inference, a React web application, and a Flutter mobile application. The repository also contains database setup and migration scripts, firmware management flows, operational scripts, and project documentation.
+# Alaga: A Smart Diaper and Vital Signs Monitoring System Utilizing One-Class SVM Algorithm with Mobile Integration for Infant, Patient Comfort and Caregiver Efficiency
 
-This README is an implementation-oriented map of the repository. It describes the components and intended data flow visible in the source. A route or feature being present in the code does not by itself mean that a deployment is configured, clinically validated, or production ready.
+### IoT-Enabled Patient Monitoring and Care Coordination System
+
+A thesis project integrating ESP32 sensor devices, AI-assisted anomaly detection, and web and mobile applications for patient monitoring and care-team workflows.
+
+</div>
+
+## Abstract
+
+ALAGA is a connected patient monitoring system designed to bring sensor telemetry and care coordination into one platform. ESP32 devices collect vital-sign and moisture readings and send them to a Node.js/Express API. The backend validates device data, stores readings in PostgreSQL, evaluates clinical rules and Python-based anomaly inference, and makes patient, device, and alert information available to authorized users through React web and Flutter mobile clients.
+
+The repository includes device firmware, API routes and services, database schema and migration assets, an AI inference implementation with model artifacts, and the two client applications. The sections below document the system scope, modules, data flow, and development setup based on the checked-in source.
+
+## Project objectives
+
+- Integrate sensor devices with a centralized patient monitoring API.
+- Present patient readings, device status, alerts, schedules, and care workflows through web and mobile interfaces.
+- Combine patient-specific baselines and clinical rules with AI-based anomaly analysis as decision-support information.
+- Support role-based workflows for caregivers, parents/guardians, medical staff, facility administrators, and system administrators.
+- Keep device, patient, assignment, alert, and audit information in a shared PostgreSQL-backed system.
+
+## Key features
+
+- Vital-sign and moisture sensing using ESP32 firmware.
+- Device registration, token-based device authentication, pairing, and assignment workflows.
+- Patient records, care teams, caregiver invitations, schedules, and care logs.
+- Clinical and system alert review, acknowledgement, flagging, and synchronization.
+- Rule and patient-baseline evaluation alongside One-Class SVM inference.
+- Role-aware dashboards and modules for caregiver, facility, and system administration.
+- Reporting, device diagnostics, firmware management, audit, and compliance-related screens.
+- Responsive access through a React web application and a Flutter mobile application.
 
 ## Contents
 
+- [Abstract](#abstract)
+- [Project objectives](#project-objectives)
+- [Key features](#key-features)
 - [System at a glance](#system-at-a-glance)
 - [Repository layout](#repository-layout)
 - [End-to-end data flow](#end-to-end-data-flow)
@@ -33,6 +65,41 @@ This README is an implementation-oriented map of the repository. It describes th
 | AI inference | `backend/alaga_predict.py` and `alaga-oc-svm-main/alaga-oc-svm-main/inference_service/` | Prepare feature values and evaluate readings using Python logic and a persisted One-Class SVM/scaler model. |
 | Web client | `web-app/` | Role-aware desktop/browser interface for patient, device, alert, reporting, care, and administrative workflows. |
 | Mobile client | `mobile-app/` | Flutter application for sign-in/session handling, dashboards, patients, devices, alerts, schedules, reports, and related care tasks. |
+
+### System architecture
+
+```mermaid
+flowchart LR
+    VS[ESP32 vital-sign sensor]
+    MS[ESP32 moisture sensor]
+    API[Express API]
+    DB[(PostgreSQL)]
+    RULES[Clinical rules and baselines]
+    AI[Python inference / One-Class SVM]
+    WEB[React web app]
+    MOBILE[Flutter mobile app]
+
+    VS -->|telemetry| API
+    MS -->|telemetry| API
+    API <--> DB
+    API --> RULES
+    API --> AI
+    RULES --> API
+    AI --> API
+    WEB <--> API
+    MOBILE <--> API
+```
+
+### Technology stack
+
+| Component | Technologies |
+|---|---|
+| Backend API | Node.js, Express, JavaScript, PostgreSQL (`pg`), JWT, validation and security middleware |
+| AI and anomaly processing | Python, scikit-learn model artifacts, One-Class SVM inference, Node/Python integration |
+| Web application | React, TypeScript, Vite, React Router, Recharts, Tailwind CSS and Radix UI components |
+| Mobile application | Flutter, Dart, secure storage, local authentication, HTTP, PDF generation |
+| Device firmware | ESP32/Arduino C++, Wi-Fi, sensor libraries, Preferences/NVS configuration |
+| Data and deployment assets | PostgreSQL SQL schema/migrations, Netlify configuration, environment-based deployment settings |
 
 ## Repository layout
 
